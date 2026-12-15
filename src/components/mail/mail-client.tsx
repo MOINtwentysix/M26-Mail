@@ -85,7 +85,6 @@ export function MailClient({
   const [threadMessages, setThreadMessages] = React.useState<EmailRecord[]>([]);
   const [loadingList, setLoadingList] = React.useState(false);
   const [syncingImap, setSyncingImap] = React.useState(false);
-  const [syncStatus, setSyncStatus] = React.useState<string | null>(null);
   const [syncError, setSyncError] = React.useState<string | null>(null);
   const [loadingThread, setLoadingThread] = React.useState(false);
 
@@ -160,8 +159,6 @@ export function MailClient({
       const res = await syncAllMailAccountsAction();
       if (res.errors.length > 0) {
         setSyncError(res.errors.join(" · "));
-      } else if (res.details.length > 0) {
-        setSyncStatus(res.details.join(" · "));
       }
       await refreshThreads();
     } catch (err) {
@@ -674,15 +671,10 @@ export function MailClient({
           </Button>
         </div>
 
-        {/* Sync Status / Error Banner */}
+        {/* Sync Error Banner */}
         {syncError && (
           <div className="border-b border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-400">
             Sync-Fehler: {syncError}
-          </div>
-        )}
-        {!syncError && syncStatus && (
-          <div className="border-b border-[#1F1F23] bg-[#0D0D0F] px-3 py-1.5 font-mono text-[11px] text-[#6E6E77]">
-            {syncStatus}
           </div>
         )}
 
