@@ -1,0 +1,10 @@
+name = "moin26-email-ingest"
+main = "index.ts"
+compatibility_date = "2025-03-01"
+
+[vars]
+# URL of your deployed MOIN26 Mail Next.js app ingest endpoint
+INGEST_WEBHOOK_URL = "https://mail.moin26.dev/api/ingest"
+
+# Set INGEST_SECRET as a Wrangler secret (do not commit it here):
+#   npx wrangler secret put INGEST_SECRET

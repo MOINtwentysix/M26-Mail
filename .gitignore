@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+workers/email-ingest/node_modules/
+
+# Next.js & OpenNext
+.next/
+.open-next/
+.wrangler/
+out/
+
+# Environment
+.env
+.env.local
+.env.*.local
+.dev.vars
+
+# Misc
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
