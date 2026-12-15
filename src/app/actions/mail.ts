@@ -3,15 +3,14 @@
 import crypto from "crypto";
 import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, ilike, or } from "drizzle-orm";
-import { Resend } from "resend";
 import { getDb } from "@/db";
 import {
   emails,
+  mailAccounts,
   type EmailRecord,
-  type MailboxAddress,
   type MailFolder,
 } from "@/db/schema";
-import { MAILBOX_ADDRESSES } from "@/lib/constants";
+import { sendSmtpEmail } from "@/lib/mail-transport";
 import { requireSession } from "@/lib/session";
 
 export interface ThreadSummary {
@@ -23,7 +22,7 @@ export interface ThreadSummary {
 
 export interface ListThreadsParams {
   folder: MailFolder;
-  mailbox: "all" | MailboxAddress;
+  mailbox: string; // "all" or specific email address
   query?: string;
 }
 
@@ -38,11 +37,12 @@ export async function listThreads({
   const conditions = [eq(emails.folder, folder)];
 
   if (mailbox !== "all") {
+    const normalized = mailbox.toLowerCase();
     if (folder === "sent") {
-      conditions.push(eq(emails.fromAddress, mailbox));
+      conditions.push(eq(emails.fromAddress, normalized));
     } else {
       conditions.push(
-        or(eq(emails.toAddress, mailbox), eq(emails.fromAddress, mailbox))!
+        or(eq(emails.toAddress, normalized), eq(emails.fromAddress, normalized))!
       );
     }
   }
@@ -96,13 +96,11 @@ export async function getThreadMessages(
   await requireSession();
   const db = getDb();
 
-  const messages = await db
+  return db
     .select()
     .from(emails)
     .where(eq(emails.threadId, threadId))
     .orderBy(asc(emails.createdAt));
-
-  return messages;
 }
 
 export async function markThreadRead(
@@ -146,7 +144,7 @@ export async function deleteThreadPermanently(
 }
 
 export interface SendEmailInput {
-  fromAddress: MailboxAddress;
+  fromAddress: string;
   toAddress: string;
   subject: string;
   textBody: string;
@@ -166,63 +164,63 @@ export async function sendEmailAction(
 ): Promise<SendEmailResult> {
   await requireSession();
 
-  if (!MAILBOX_ADDRESSES.includes(input.fromAddress)) {
-    return { success: false, error: "Ungültige Absenderadresse." };
-  }
-
+  const fromEmail = input.fromAddress.trim().toLowerCase();
   const toAddress = input.toAddress.trim();
   const subject = input.subject.trim() || "(No Subject)";
   const textBody = input.textBody.trim();
 
+  if (!fromEmail) {
+    return {
+      success: false,
+      error: "Bitte verbinde zuerst ein IMAP/SMTP-Postfach in den Einstellungen.",
+    };
+  }
   if (!toAddress || !toAddress.includes("@")) {
-    return { success: false, error: "Bitte gib eine gültige Empfängeradresse an." };
+    return {
+      success: false,
+      error: "Bitte gib eine gültige Empfängeradresse an.",
+    };
   }
   if (!textBody) {
     return { success: false, error: "Die Nachricht darf nicht leer sein." };
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    return {
-      success: false,
-      error: "RESEND_API_KEY ist nicht konfiguriert.",
-    };
-  }
-
-  const resend = new Resend(apiKey);
-  const generatedMessageId = `<${crypto.randomUUID()}@moin26.dev>`;
-
-  const customHeaders: Record<string, string> = {
-    "Message-ID": generatedMessageId,
-  };
-  if (input.inReplyTo) {
-    customHeaders["In-Reply-To"] = input.inReplyTo;
-  }
-  if (input.references && input.references.length > 0) {
-    customHeaders["References"] = input.references.join(" ");
-  } else if (input.inReplyTo) {
-    customHeaders["References"] = input.inReplyTo;
-  }
-
-  const fromName =
-    input.fromAddress === "sponsors@moin26.dev" ? "MOIN26 Sponsors" : "Eymen";
-
-  const { error: resendError } = await resend.emails.send({
-    from: `${fromName} <${input.fromAddress}>`,
-    to: [toAddress],
-    subject,
-    text: textBody,
-    headers: customHeaders,
-  });
-
-  if (resendError) {
-    return {
-      success: false,
-      error: resendError.message || "Versand über Resend fehlgeschlagen.",
-    };
-  }
-
   const db = getDb();
+  const [account] = await db
+    .select()
+    .from(mailAccounts)
+    .where(eq(mailAccounts.email, fromEmail))
+    .limit(1);
+
+  if (!account) {
+    return {
+      success: false,
+      error: `Kein SMTP-Postfach für ${fromEmail} konfiguriert.`,
+    };
+  }
+
+  const domain = fromEmail.split("@")[1] || "moin26.dev";
+  const generatedMessageId = `<${crypto.randomUUID()}@${domain}>`;
+
+  try {
+    await sendSmtpEmail(account, {
+      toAddress,
+      subject,
+      textBody,
+      messageId: generatedMessageId,
+      inReplyTo: input.inReplyTo,
+      references: input.references,
+    });
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? `SMTP Versand fehlgeschlagen: ${err.message}`
+          : "SMTP Versand fehlgeschlagen.",
+    };
+  }
+
   const id = crypto.randomUUID();
   const threadId = input.replyToThreadId || generatedMessageId;
 
@@ -232,8 +230,8 @@ export async function sendEmailAction(
       id,
       messageId: generatedMessageId,
       threadId,
-      fromAddress: input.fromAddress,
-      fromName,
+      fromAddress: account.email,
+      fromName: account.displayName,
       toAddress,
       subject,
       textBody,
@@ -245,6 +243,5 @@ export async function sendEmailAction(
     .returning();
 
   revalidatePath("/");
-
   return { success: true, email: inserted };
 }

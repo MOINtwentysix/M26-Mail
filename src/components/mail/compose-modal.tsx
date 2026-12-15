@@ -2,26 +2,26 @@
 
 import * as React from "react";
 import { X, Send, Loader2, AlertCircle } from "lucide-react";
-import type { MailboxAddress } from "@/db/schema";
-import { MAILBOX_ADDRESSES } from "@/lib/constants";
+import type { PublicMailAccount } from "@/db/schema";
 import { sendEmailAction } from "@/app/actions/mail";
 import { Button } from "@/components/ui/button";
 
 interface ComposeModalProps {
   open: boolean;
-  defaultFrom: MailboxAddress;
+  accounts: PublicMailAccount[];
+  defaultFrom: string;
   onClose: () => void;
   onSent: () => void;
 }
 
 export function ComposeModal({
   open,
+  accounts,
   defaultFrom,
   onClose,
   onSent,
 }: ComposeModalProps) {
-  const [fromAddress, setFromAddress] =
-    React.useState<MailboxAddress>(defaultFrom);
+  const [fromAddress, setFromAddress] = React.useState<string>(defaultFrom);
   const [toAddress, setToAddress] = React.useState("");
   const [subject, setSubject] = React.useState("");
   const [textBody, setTextBody] = React.useState("");
@@ -31,11 +31,11 @@ export function ComposeModal({
 
   React.useEffect(() => {
     if (open) {
-      setFromAddress(defaultFrom);
+      setFromAddress(defaultFrom || accounts[0]?.email || "");
       setError(null);
       setTimeout(() => toInputRef.current?.focus(), 30);
     }
-  }, [open, defaultFrom]);
+  }, [open, defaultFrom, accounts]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -110,22 +110,28 @@ export function ComposeModal({
             >
               From
             </label>
-            <select
-              id="compose-from"
-              value={fromAddress}
-              onChange={(e) => setFromAddress(e.target.value as MailboxAddress)}
-              className="w-full bg-transparent font-mono text-xs text-[#EDEDEF] focus:outline-none"
-            >
-              {MAILBOX_ADDRESSES.map((addr) => (
-                <option
-                  key={addr}
-                  value={addr}
-                  className="bg-[#111113] text-[#EDEDEF]"
-                >
-                  {addr}
-                </option>
-              ))}
-            </select>
+            {accounts.length === 0 ? (
+              <span className="font-mono text-xs text-red-400">
+                Kein SMTP-Postfach verbunden
+              </span>
+            ) : (
+              <select
+                id="compose-from"
+                value={fromAddress}
+                onChange={(e) => setFromAddress(e.target.value)}
+                className="w-full bg-transparent font-mono text-xs text-[#EDEDEF] focus:outline-none"
+              >
+                {accounts.map((acc) => (
+                  <option
+                    key={acc.id}
+                    value={acc.email}
+                    className="bg-[#111113] text-[#EDEDEF]"
+                  >
+                    {acc.email}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {/* To */}
@@ -173,7 +179,7 @@ export function ComposeModal({
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
-                handleSubmit();
+                void handleSubmit();
               }
             }}
             placeholder="Nachricht schreiben… (⌘ + Enter zum Senden)"
@@ -196,7 +202,11 @@ export function ComposeModal({
               <Button type="button" variant="ghost" size="sm" onClick={onClose}>
                 Abbrechen
               </Button>
-              <Button type="submit" size="sm" disabled={sending}>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={sending || accounts.length === 0}
+              >
                 {sending ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

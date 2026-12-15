@@ -3,6 +3,7 @@ import {
   text,
   timestamp,
   boolean,
+  integer,
   index,
 } from "drizzle-orm/pg-core";
 
@@ -61,11 +62,35 @@ export const verification = pgTable("verification", {
 });
 
 // ==========================================
-// MOIN26 Mail Tables
+// MOIN26 Mail Accounts (IMAP / SMTP)
+// ==========================================
+
+export const mailAccounts = pgTable("mail_accounts", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  imapHost: text("imap_host").notNull(),
+  imapPort: integer("imap_port").notNull().default(993),
+  imapSecure: boolean("imap_secure").notNull().default(true),
+  smtpHost: text("smtp_host").notNull(),
+  smtpPort: integer("smtp_port").notNull().default(465),
+  smtpSecure: boolean("smtp_secure").notNull().default(true),
+  username: text("username").notNull(),
+  encryptedPassword: text("encrypted_password").notNull(),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export type MailAccountRecord = typeof mailAccounts.$inferSelect;
+export type PublicMailAccount = Omit<MailAccountRecord, "encryptedPassword">;
+
+// ==========================================
+// MOIN26 Mail Messages
 // ==========================================
 
 export type MailFolder = "inbox" | "sent" | "archive" | "trash";
-export type MailboxAddress = "eymen@moin26.dev" | "sponsors@moin26.dev";
 
 export const emails = pgTable(
   "emails",

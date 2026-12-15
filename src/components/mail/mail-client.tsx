@@ -18,10 +18,11 @@ import {
   Reply,
   Search,
   Send,
+  Settings,
   Trash2,
   X,
 } from "lucide-react";
-import type { EmailRecord, MailboxAddress, MailFolder } from "@/db/schema";
+import type { EmailRecord, MailFolder, PublicMailAccount } from "@/db/schema";
 import {
   deleteThreadPermanently,
   getThreadMessages,
@@ -31,8 +32,12 @@ import {
   sendEmailAction,
   type ThreadSummary,
 } from "@/app/actions/mail";
+import {
+  listMailAccounts,
+  syncAllMailAccountsAction,
+} from "@/app/actions/accounts";
 import { signOut } from "@/lib/auth-client";
-import { MAILBOX_ADDRESSES, MAIL_FOLDERS } from "@/lib/constants";
+import { MAIL_FOLDERS } from "@/lib/constants";
 import {
   cn,
   extractSnippet,
@@ -40,6 +45,7 @@ import {
   formatRelativeDate,
 } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { AccountsModal } from "./accounts-modal";
 import { ComposeModal } from "./compose-modal";
 import { SafeHtmlViewer } from "./safe-html-viewer";
 
@@ -47,9 +53,13 @@ interface MailClientProps {
   userEmail: string;
   userName: string;
   initialThreads: ThreadSummary[];
+  initialAccounts: PublicMailAccount[];
 }
 
-const FOLDER_ICONS: Record<MailFolder, React.ComponentType<{ className?: string }>> = {
+const FOLDER_ICONS: Record<
+  MailFolder,
+  React.ComponentType<{ className?: string }>
+> = {
   inbox: Inbox,
   sent: Send,
   archive: Archive,
@@ -60,10 +70,13 @@ export function MailClient({
   userEmail,
   userName,
   initialThreads,
+  initialAccounts,
 }: MailClientProps) {
   const router = useRouter();
+  const [accounts, setAccounts] =
+    React.useState<PublicMailAccount[]>(initialAccounts);
   const [folder, setFolder] = React.useState<MailFolder>("inbox");
-  const [mailbox, setMailbox] = React.useState<"all" | MailboxAddress>("all");
+  const [mailbox, setMailbox] = React.useState<string>("all");
   const [query, setQuery] = React.useState("");
   const [threads, setThreads] = React.useState<ThreadSummary[]>(initialThreads);
   const [selectedThreadId, setSelectedThreadId] = React.useState<string | null>(
@@ -71,6 +84,7 @@ export function MailClient({
   );
   const [threadMessages, setThreadMessages] = React.useState<EmailRecord[]>([]);
   const [loadingList, setLoadingList] = React.useState(false);
+  const [syncingImap, setSyncingImap] = React.useState(false);
   const [loadingThread, setLoadingThread] = React.useState(false);
 
   // Layout states
@@ -78,11 +92,13 @@ export function MailClient({
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [mobileShowReader, setMobileShowReader] = React.useState(false);
   const [composeOpen, setComposeOpen] = React.useState(false);
+  const [accountsOpen, setAccountsOpen] = React.useState(false);
 
   // Quick reply state
   const [replyBody, setReplyBody] = React.useState("");
-  const [replyFrom, setReplyFrom] =
-    React.useState<MailboxAddress>("eymen@moin26.dev");
+  const [replyFrom, setReplyFrom] = React.useState<string>(
+    initialAccounts[0]?.email ?? ""
+  );
   const [sendingReply, setSendingReply] = React.useState(false);
   const [replyError, setReplyError] = React.useState<string | null>(null);
 
@@ -90,10 +106,23 @@ export function MailClient({
   const replyTextareaRef = React.useRef<HTMLTextAreaElement>(null);
   const threadEndRef = React.useRef<HTMLDivElement>(null);
 
+  const accountEmails = React.useMemo(
+    () => accounts.map((a) => a.email.toLowerCase()),
+    [accounts]
+  );
+
   const selectedThread = React.useMemo(
     () => threads.find((t) => t.threadId === selectedThreadId) ?? null,
     [threads, selectedThreadId]
   );
+
+  const refreshAccounts = React.useCallback(async () => {
+    const updated = await listMailAccounts();
+    setAccounts(updated);
+    if (updated.length > 0 && !updated.some((a) => a.email === replyFrom)) {
+      setReplyFrom(updated[0].email);
+    }
+  }, [replyFrom]);
 
   // Fetch threads when folder, mailbox, or debounced query changes
   const refreshThreads = React.useCallback(
@@ -121,9 +150,20 @@ export function MailClient({
     [folder, mailbox, query]
   );
 
+  const handleSyncImap = React.useCallback(async () => {
+    if (syncingImap) return;
+    setSyncingImap(true);
+    try {
+      await syncAllMailAccountsAction();
+      await refreshThreads();
+    } finally {
+      setSyncingImap(false);
+    }
+  }, [syncingImap, refreshThreads]);
+
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      refreshThreads(folder, mailbox, query);
+      void refreshThreads(folder, mailbox, query);
     }, 180);
     return () => clearTimeout(timer);
   }, [folder, mailbox, query, refreshThreads]);
@@ -144,19 +184,15 @@ export function MailClient({
         if (cancelled) return;
         setThreadMessages(msgs);
 
-        // Auto-select replyFrom based on which moin26.dev address was involved
         const latest = msgs[msgs.length - 1];
         if (latest) {
-          if (MAILBOX_ADDRESSES.includes(latest.toAddress as MailboxAddress)) {
-            setReplyFrom(latest.toAddress as MailboxAddress);
-          } else if (
-            MAILBOX_ADDRESSES.includes(latest.fromAddress as MailboxAddress)
-          ) {
-            setReplyFrom(latest.fromAddress as MailboxAddress);
+          if (accountEmails.includes(latest.toAddress.toLowerCase())) {
+            setReplyFrom(latest.toAddress.toLowerCase());
+          } else if (accountEmails.includes(latest.fromAddress.toLowerCase())) {
+            setReplyFrom(latest.fromAddress.toLowerCase());
           }
         }
 
-        // Mark as read if unread
         const hasUnread = msgs.some((m) => !m.isRead);
         if (hasUnread) {
           setThreads((prev) =>
@@ -174,7 +210,7 @@ export function MailClient({
     return () => {
       cancelled = true;
     };
-  }, [selectedThreadId]);
+  }, [selectedThreadId, accountEmails]);
 
   const handleArchive = React.useCallback(async () => {
     if (!selectedThreadId) return;
@@ -222,7 +258,7 @@ export function MailClient({
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
 
-      if (composeOpen) return;
+      if (composeOpen || accountsOpen) return;
 
       if (e.key === "Escape" && isEditable) {
         target?.blur();
@@ -273,15 +309,15 @@ export function MailClient({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [composeOpen, threads, selectedThreadId, handleArchive]);
+  }, [composeOpen, accountsOpen, threads, selectedThreadId, handleArchive]);
 
   async function handleQuickReply(e?: React.FormEvent) {
     e?.preventDefault();
     if (!selectedThreadId || threadMessages.length === 0 || sendingReply) return;
 
     const latest = threadMessages[threadMessages.length - 1];
-    const replyToAddress = MAILBOX_ADDRESSES.includes(
-      latest.fromAddress as MailboxAddress
+    const replyToAddress = accountEmails.includes(
+      latest.fromAddress.toLowerCase()
     )
       ? latest.toAddress
       : latest.fromAddress;
@@ -296,7 +332,7 @@ export function MailClient({
     setReplyError(null);
 
     const res = await sendEmailAction({
-      fromAddress: replyFrom,
+      fromAddress: replyFrom || accounts[0]?.email || "",
       toAddress: replyToAddress,
       subject,
       textBody: replyBody,
@@ -391,7 +427,7 @@ export function MailClient({
         </Button>
       </div>
 
-      {/* Folders */}
+      {/* Folders & Mailboxes */}
       <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-1">
         <div className="space-y-0.5">
           {!sidebarCollapsed && (
@@ -421,26 +457,56 @@ export function MailClient({
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                {!sidebarCollapsed && (
+                  <span className="truncate">{item.label}</span>
+                )}
               </button>
             );
           })}
         </div>
 
-        {/* Mailbox Filters */}
+        {/* Dynamic IMAP/SMTP Mailboxes */}
         {!sidebarCollapsed && (
           <div className="space-y-0.5">
-            <div className="px-2 pb-1 font-mono text-[10px] uppercase tracking-wider text-[#5C5C66]">
-              Mailboxes
+            <div className="flex items-center justify-between px-2 pb-1">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#5C5C66]">
+                Mailboxes
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountsOpen(true);
+                  setDrawerOpen(false);
+                }}
+                className="font-mono text-[10px] text-[#8A8A93] hover:text-[#EDEDEF] cursor-pointer"
+              >
+                + Setup
+              </button>
             </div>
-            {(["all", ...MAILBOX_ADDRESSES] as const).map((addr) => {
-              const active = mailbox === addr;
+            <button
+              type="button"
+              onClick={() => {
+                setMailbox("all");
+                setDrawerOpen(false);
+              }}
+              className={cn(
+                "flex h-9 w-full items-center gap-2 rounded-md px-2.5 font-mono text-xs transition-colors cursor-pointer touch-manipulation",
+                mailbox === "all"
+                  ? "bg-[#1A1A1E] text-[#EDEDEF]"
+                  : "text-[#8A8A93] hover:bg-[#151518] hover:text-[#EDEDEF]"
+              )}
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#8A8A93]" />
+              <span className="truncate">Alle Postfächer</span>
+            </button>
+            {accounts.map((acc, idx) => {
+              const active = mailbox === acc.email;
               return (
                 <button
-                  key={addr}
+                  key={acc.id}
                   type="button"
                   onClick={() => {
-                    setMailbox(addr);
+                    setMailbox(acc.email);
                     setDrawerOpen(false);
                   }}
                   className={cn(
@@ -453,16 +519,10 @@ export function MailClient({
                   <span
                     className={cn(
                       "h-1.5 w-1.5 shrink-0 rounded-full",
-                      addr === "all"
-                        ? "bg-[#8A8A93]"
-                        : addr === "eymen@moin26.dev"
-                          ? "bg-blue-400"
-                          : "bg-emerald-400"
+                      idx % 2 === 0 ? "bg-blue-400" : "bg-emerald-400"
                     )}
                   />
-                  <span className="truncate">
-                    {addr === "all" ? "Alle Postfächer" : addr}
-                  </span>
+                  <span className="truncate">{acc.email}</span>
                 </button>
               );
             })}
@@ -470,12 +530,29 @@ export function MailClient({
         )}
       </nav>
 
-      {/* Bottom User Menu */}
-      <div className="border-t border-[#1F1F23] p-2.5">
+      {/* Bottom Settings & User Menu */}
+      <div className="border-t border-[#1F1F23] p-2.5 space-y-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setAccountsOpen(true);
+            setDrawerOpen(false);
+          }}
+          className={cn(
+            "w-full",
+            sidebarCollapsed ? "justify-center px-0" : "justify-start px-2.5"
+          )}
+          title="IMAP & SMTP Einstellungen"
+        >
+          <Settings className="h-4 w-4 shrink-0" />
+          {!sidebarCollapsed && <span>IMAP / SMTP</span>}
+        </Button>
+
         <div
           className={cn(
-            "flex items-center gap-2",
-            sidebarCollapsed ? "justify-center" : "justify-between"
+            "flex items-center gap-2 pt-1",
+            sidebarCollapsed ? "justify-center" : "justify-between px-1"
           )}
         >
           {!sidebarCollapsed && (
@@ -535,7 +612,7 @@ export function MailClient({
           mobileShowReader ? "hidden md:flex" : "flex"
         )}
       >
-        {/* Top Search Bar */}
+        {/* Top Search & IMAP Sync Bar */}
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[#1F1F23] px-2.5">
           <Button
             variant="ghost"
@@ -560,19 +637,40 @@ export function MailClient({
           <Button
             variant="ghost"
             size="iconSm"
-            onClick={() => refreshThreads()}
-            aria-label="Aktualisieren"
-            title="Aktualisieren"
+            onClick={handleSyncImap}
+            disabled={syncingImap}
+            aria-label="IMAP synchronisieren"
+            title="IMAP synchronisieren"
           >
             <RefreshCw
-              className={cn("h-3.5 w-3.5", loadingList && "animate-spin")}
+              className={cn(
+                "h-3.5 w-3.5",
+                (loadingList || syncingImap) && "animate-spin"
+              )}
             />
           </Button>
         </div>
 
         {/* Thread List */}
         <div className="flex-1 overflow-y-auto divide-y divide-[#16161A]">
-          {threads.length === 0 ? (
+          {accounts.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+              <Settings className="mb-2.5 h-7 w-7 text-[#2E2E36]" />
+              <p className="text-sm font-medium text-[#EDEDEF]">
+                Kein Postfach verbunden
+              </p>
+              <p className="mt-1 text-xs text-[#6E6E77]">
+                Verbinde dein erstes IMAP/SMTP-Postfach, um Mails abzurufen und zu senden.
+              </p>
+              <Button
+                size="sm"
+                className="mt-4"
+                onClick={() => setAccountsOpen(true)}
+              >
+                IMAP / SMTP verbinden
+              </Button>
+            </div>
+          ) : threads.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
               <Inbox className="mb-2.5 h-7 w-7 text-[#2E2E36]" />
               <p className="text-sm font-medium text-[#8A8A93]">
@@ -679,7 +777,7 @@ export function MailClient({
           </div>
         ) : (
           <>
-            {/* Thread Toolbar (no hover-only actions, touch-friendly) */}
+            {/* Thread Toolbar */}
             <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#1F1F23] bg-[#0D0D0F] px-3">
               <div className="flex items-center gap-1">
                 <Button
@@ -803,18 +901,16 @@ export function MailClient({
                     <span>Reply as</span>
                     <select
                       value={replyFrom}
-                      onChange={(e) =>
-                        setReplyFrom(e.target.value as MailboxAddress)
-                      }
+                      onChange={(e) => setReplyFrom(e.target.value)}
                       className="bg-transparent font-mono text-[11px] text-[#EDEDEF] focus:outline-none"
                     >
-                      {MAILBOX_ADDRESSES.map((addr) => (
+                      {accounts.map((acc) => (
                         <option
-                          key={addr}
-                          value={addr}
+                          key={acc.id}
+                          value={acc.email}
                           className="bg-[#111113] text-[#EDEDEF]"
                         >
-                          {addr}
+                          {acc.email}
                         </option>
                       ))}
                     </select>
@@ -849,7 +945,11 @@ export function MailClient({
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={sendingReply || !replyBody.trim()}
+                    disabled={
+                      sendingReply ||
+                      !replyBody.trim() ||
+                      accounts.length === 0
+                    }
                   >
                     {sendingReply ? (
                       <>
@@ -872,9 +972,20 @@ export function MailClient({
 
       <ComposeModal
         open={composeOpen}
-        defaultFrom={mailbox === "all" ? "eymen@moin26.dev" : mailbox}
+        accounts={accounts}
+        defaultFrom={mailbox === "all" ? accounts[0]?.email ?? "" : mailbox}
         onClose={() => setComposeOpen(false)}
         onSent={() => {
+          void refreshThreads();
+        }}
+      />
+
+      <AccountsModal
+        open={accountsOpen}
+        accounts={accounts}
+        onClose={() => setAccountsOpen(false)}
+        onChanged={() => {
+          void refreshAccounts();
           void refreshThreads();
         }}
       />

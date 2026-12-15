@@ -1,9 +1,4 @@
-import type { MailFolder, MailboxAddress } from "@/db/schema";
-
-export const MAILBOX_ADDRESSES: readonly MailboxAddress[] = [
-  "eymen@moin26.dev",
-  "sponsors@moin26.dev",
-] as const;
+import type { MailFolder } from "@/db/schema";
 
 export const MAIL_FOLDERS: readonly {
   id: MailFolder;
