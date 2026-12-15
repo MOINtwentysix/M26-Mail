@@ -85,6 +85,7 @@ export function MailClient({
   const [threadMessages, setThreadMessages] = React.useState<EmailRecord[]>([]);
   const [loadingList, setLoadingList] = React.useState(false);
   const [syncingImap, setSyncingImap] = React.useState(false);
+  const [syncError, setSyncError] = React.useState<string | null>(null);
   const [loadingThread, setLoadingThread] = React.useState(false);
 
   // Layout states
@@ -151,15 +152,34 @@ export function MailClient({
   );
 
   const handleSyncImap = React.useCallback(async () => {
-    if (syncingImap) return;
+    if (syncingImap || accounts.length === 0) return;
     setSyncingImap(true);
+    setSyncError(null);
     try {
-      await syncAllMailAccountsAction();
+      const res = await syncAllMailAccountsAction();
+      if (res.errors.length > 0) {
+        setSyncError(res.errors.join(" · "));
+      }
       await refreshThreads();
+    } catch (err) {
+      setSyncError(
+        err instanceof Error ? err.message : "IMAP-Synchronisierung fehlgeschlagen."
+      );
     } finally {
       setSyncingImap(false);
     }
-  }, [syncingImap, refreshThreads]);
+  }, [syncingImap, accounts.length, refreshThreads]);
+
+  // Auto-sync IMAP on load and every 60 seconds
+  React.useEffect(() => {
+    if (accounts.length === 0) return;
+    void handleSyncImap();
+    const interval = setInterval(() => {
+      void handleSyncImap();
+    }, 60_000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.length]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -650,6 +670,13 @@ export function MailClient({
             />
           </Button>
         </div>
+
+        {/* Sync Error Banner */}
+        {syncError && (
+          <div className="border-b border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+            Sync-Fehler: {syncError}
+          </div>
+        )}
 
         {/* Thread List */}
         <div className="flex-1 overflow-y-auto divide-y divide-[#16161A]">

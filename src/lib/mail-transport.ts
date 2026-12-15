@@ -108,10 +108,7 @@ export async function syncImapAccount(
             fromValue?.address?.trim().toLowerCase() || "unknown@unknown";
           const fromName = fromValue?.name?.trim() || null;
 
-          const toField = Array.isArray(parsed.to) ? parsed.to[0] : parsed.to;
-          const toAddress =
-            toField?.value?.[0]?.address?.trim().toLowerCase() ||
-            account.email.toLowerCase();
+          const toAddress = account.email.toLowerCase();
 
           const inReplyTo = parsed.inReplyTo?.trim() || null;
           const refsRaw = parsed.references;
