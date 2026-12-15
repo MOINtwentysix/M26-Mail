@@ -64,7 +64,7 @@ export async function verifyMailConnection(
 
 export async function syncImapAccount(
   account: MailAccountRecord,
-  maxMessages = 50
+  maxMessages = 30
 ): Promise<{ synced: number }> {
   const password = decryptSecret(account.encryptedPassword);
   const db = getDb();
@@ -91,23 +91,65 @@ export async function syncImapAccount(
         const startSeq = Math.max(1, total - maxMessages + 1);
         const range = `${startSeq}:*`;
 
+        // Pass 1: Lightweight metadata only (very fast, avoids timeouts)
+        const headers: {
+          uid: number;
+          messageId: string;
+          isRead: boolean;
+          internalDate: Date;
+        }[] = [];
+
         for await (const msg of client.fetch(range, {
-          source: true,
+          uid: true,
+          envelope: true,
           flags: true,
           internalDate: true,
         })) {
-          if (!msg.source) continue;
-
-          const parsed = await simpleParser(msg.source);
           const messageId =
-            parsed.messageId?.trim() ||
+            msg.envelope?.messageId?.trim() ||
             `<imap-${account.id}-${msg.uid}@moin26.local>`;
+          headers.push({
+            uid: msg.uid,
+            messageId,
+            isRead: msg.flags?.has("\\Seen") ?? false,
+            internalDate:
+              msg.internalDate instanceof Date ? msg.internalDate : new Date(),
+          });
+        }
+
+        // Filter out messages already stored in Neon Postgres
+        const allIds = headers.map((h) => h.messageId);
+        const existingRows =
+          allIds.length > 0
+            ? await db
+                .select({ messageId: emails.messageId })
+                .from(emails)
+                .where(inArray(emails.messageId, allIds))
+            : [];
+        const existingSet = new Set(existingRows.map((r) => r.messageId));
+
+        // Newest first, max 15 full downloads per sync
+        const missing = headers
+          .filter((h) => !existingSet.has(h.messageId))
+          .reverse()
+          .slice(0, 15);
+
+        // Pass 2: Download full body only for new messages
+        for (const item of missing) {
+          const fetched = await client.fetchOne(
+            String(item.uid),
+            { source: true },
+            { uid: true }
+          );
+          if (!fetched || !fetched.source) continue;
+
+          const parsed = await simpleParser(fetched.source);
+          const messageId = parsed.messageId?.trim() || item.messageId;
 
           const fromValue = parsed.from?.value?.[0];
           const fromAddress =
             fromValue?.address?.trim().toLowerCase() || "unknown@unknown";
           const fromName = fromValue?.name?.trim() || null;
-
           const toAddress = account.email.toLowerCase();
 
           const inReplyTo = parsed.inReplyTo?.trim() || null;
@@ -135,10 +177,7 @@ export async function syncImapAccount(
             }
           }
 
-          const isRead = msg.flags?.has("\\Seen") ?? false;
-          const createdAt =
-            parsed.date ??
-            (msg.internalDate instanceof Date ? msg.internalDate : new Date());
+          const createdAt = parsed.date ?? item.internalDate;
 
           const inserted = await db
             .insert(emails)
@@ -153,7 +192,7 @@ export async function syncImapAccount(
               textBody: parsed.text || null,
               htmlBody: typeof parsed.html === "string" ? parsed.html : null,
               folder: "inbox",
-              isRead,
+              isRead: item.isRead,
               inReplyTo,
               createdAt,
             })
