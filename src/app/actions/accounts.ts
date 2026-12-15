@@ -136,6 +136,7 @@ export async function deleteMailAccountAction(id: string): Promise<void> {
 
 export async function syncAllMailAccountsAction(): Promise<{
   synced: number;
+  details: string[];
   errors: string[];
 }> {
   await requireSession();
@@ -143,12 +144,14 @@ export async function syncAllMailAccountsAction(): Promise<{
   const accounts = await db.select().from(mailAccounts);
 
   let synced = 0;
+  const details: string[] = [];
   const errors: string[] = [];
 
   for (const acc of accounts) {
     try {
       const res = await syncImapAccount(acc);
       synced += res.synced;
+      details.push(`${acc.email}: ${res.totalInInbox} in INBOX, ${res.synced} neu`);
     } catch (err) {
       errors.push(
         `${acc.email}: ${err instanceof Error ? err.message : "Sync fehlgeschlagen"}`
@@ -157,5 +160,5 @@ export async function syncAllMailAccountsAction(): Promise<{
   }
 
   revalidatePath("/");
-  return { synced, errors };
+  return { synced, details, errors };
 }

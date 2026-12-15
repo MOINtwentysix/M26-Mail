@@ -65,7 +65,7 @@ export async function verifyMailConnection(
 export async function syncImapAccount(
   account: MailAccountRecord,
   maxMessages = 30
-): Promise<{ synced: number }> {
+): Promise<{ synced: number; totalInInbox: number }> {
   const password = decryptSecret(account.encryptedPassword);
   const db = getDb();
 
@@ -81,12 +81,14 @@ export async function syncImapAccount(
   });
 
   let synced = 0;
+  let totalInInbox = 0;
 
   await client.connect();
   try {
     const lock = await client.getMailboxLock("INBOX");
     try {
       const total = client.mailbox ? client.mailbox.exists : 0;
+      totalInInbox = total;
       if (total > 0) {
         const startSeq = Math.max(1, total - maxMessages + 1);
         const range = `${startSeq}:*`;
@@ -216,7 +218,7 @@ export async function syncImapAccount(
     .set({ lastSyncedAt: new Date() })
     .where(eq(mailAccounts.id, account.id));
 
-  return { synced };
+  return { synced, totalInInbox };
 }
 
 export interface SendSmtpOptions {
