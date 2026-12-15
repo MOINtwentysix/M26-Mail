@@ -1,10 +1,12 @@
 "use server";
 
 import { getDb } from "@/db";
+import { ensureDatabaseSchema } from "@/db/ensure-schema";
 import { user } from "@/db/schema";
 import { getAuth } from "@/lib/auth";
 
 export async function hasAnyUser(): Promise<boolean> {
+  await ensureDatabaseSchema();
   const db = getDb();
   const rows = await db.select({ id: user.id }).from(user).limit(1);
   return rows.length > 0;
