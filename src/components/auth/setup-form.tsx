@@ -13,7 +13,7 @@ interface SetupFormProps {
 
 export function SetupForm({ defaultEmail }: SetupFormProps) {
   const router = useRouter();
-  const [name, setName] = React.useState("Eymen");
+  const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState(defaultEmail);
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -82,7 +82,7 @@ export function SetupForm({ defaultEmail }: SetupFormProps) {
                 id="setup-name"
                 type="text"
                 required
-                placeholder="Eymen"
+                placeholder="Dein Name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-10 bg-[#0A0A0B]"
@@ -100,7 +100,7 @@ export function SetupForm({ defaultEmail }: SetupFormProps) {
                 id="setup-email"
                 type="email"
                 required
-                placeholder="eymen@moin26.dev"
+                placeholder="admin@moin26.dev"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="h-10 bg-[#0A0A0B]"

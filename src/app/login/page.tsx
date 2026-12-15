@@ -72,7 +72,7 @@ export default function LoginPage() {
                 autoComplete="email"
                 autoFocus
                 required
-                placeholder="eymen@moin26.dev"
+                placeholder="admin@moin26.dev"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="h-10 bg-[#0A0A0B]"

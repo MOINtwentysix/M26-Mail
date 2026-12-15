@@ -197,7 +197,7 @@ export function AccountsModal({
                 <Input
                   type="email"
                   required
-                  placeholder="eymen@moin26.dev"
+                  placeholder="mail@moin26.dev"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -208,7 +208,7 @@ export function AccountsModal({
                 </label>
                 <Input
                   type="text"
-                  placeholder="Eymen"
+                  placeholder="Anzeigename"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                 />

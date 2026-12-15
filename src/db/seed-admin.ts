@@ -7,7 +7,7 @@ import { getAuth } from "../lib/auth";
 async function seedAdmin() {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
-  const name = process.env.ADMIN_NAME?.trim() || "Eymen";
+  const name = process.env.ADMIN_NAME?.trim() || "Admin";
 
   if (!email || !password) {
     console.error(

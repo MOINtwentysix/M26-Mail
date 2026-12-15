@@ -4,7 +4,7 @@ Minimalistische, schnelle Webmail-App im dunklen, keyboard-first Design (0.email
 
 ## Features
 - **Nur 2 Env-Verbindungen nötig:** Neon Postgres (`DATABASE_URL`) + Better Auth (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `ADMIN_EMAIL`).
-- **IMAP & SMTP direkt in der App:** Beliebige Postfächer (z. B. `eymen@moin26.dev`, `sponsors@moin26.dev`) direkt über das **IMAP / SMTP**-Menü verbinden – Passwörter werden AES-256-GCM-verschlüsselt in Neon Postgres gespeichert.
+- **IMAP & SMTP direkt in der App:** Beliebige Postfächer (z. B. `mail@moin26.dev`, `sponsors@moin26.dev`) direkt über das **IMAP / SMTP**-Menü verbinden – Passwörter werden AES-256-GCM-verschlüsselt in Neon Postgres gespeichert.
 - **3-Spalten-Layout** (Desktop & iPad Landscape) + **Responsive Drawer** (iPad Portrait & Mobile) mit `100dvh` ohne Safari-Scroll-Glitches.
 - **Keyboard-Shortcuts:** `C` (Neue Mail), `J`/`K` (Nächste/Vorherige Mail), `R` (Antworten), `E` (Archivieren), `/` (Suche).
 - **Private Admin Auth:** Better Auth mit E-Mail/Passwort; öffentliche Registrierung ist über `ADMIN_EMAIL` gesperrt.
